@@ -8,8 +8,8 @@ on:
       - "**/*.csproj"
       - "**/packages.lock.json"
       - "Directory.Build.props"
-      - ".github/workflows/**"
-      - ".github/actions/**"
+      - ".github/workflows/dependency-review.yml"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -30,7 +30,57 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Dependency Review
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
-        with:
-          fail-on-severity: high
+      - name: Audit direct NuGet dependencies via OSV.dev
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, sys, urllib.request
+
+          direct = {}
+          for path in sorted(glob.glob('**/packages.lock.json', recursive=True)):
+              with open(path, 'r', encoding='utf-8') as f:
+                  data = json.load(f)
+              for pkgs in (data.get('dependencies') or {}).values():
+                  for name, info in (pkgs or {}).items():
+                      if info.get('type') == 'Direct' and info.get('resolved'):
+                          direct[(name, info['resolved'])] = True
+
+          if not direct:
+              print("No direct NuGet dependencies found in packages.lock.json.")
+              sys.exit(0)
+
+          queries = [
+              {"package": {"ecosystem": "NuGet", "name": name}, "version": ver}
+              for name, ver in sorted(direct)
+          ]
+          req = urllib.request.Request(
+              "https://api.osv.dev/v1/querybatch",
+              data=json.dumps({"queries": queries}).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              result = json.loads(resp.read().decode("utf-8"))
+
+          findings = []
+          for query, entry in zip(queries, result.get("results", [])):
+              vulns = entry.get("vulns") or []
+              if vulns:
+                  ids = [v["id"] for v in vulns]
+                  findings.append((query["package"]["name"], query["version"], ids))
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write("### Direct NuGet Dependency Audit (OSV.dev)\n\n")
+                  sf.write(f"- Checked packages: **{len(queries)}**\n")
+                  sf.write(f"- Vulnerable direct packages: **{len(findings)}**\n")
+                  for name, ver, ids in findings:
+                      sf.write(f"  - `{name} {ver}`: {', '.join(ids)}\n")
+
+          if findings:
+              for name, ver, ids in findings:
+                  print(f"::error::Vulnerable direct NuGet package: {name} {ver} ({', '.join(ids)})")
+              sys.exit(1)
+
+          print(f"OSV.dev audit passed: {len(queries)} direct NuGet packages checked, 0 vulnerabilities.")
+          PY
