@@ -1,0 +1,28 @@
+name: Prune & Save NuGet Cache
+description: Prunes redundant archive/symbol/icon files and saves NuGet cache on cache miss
+
+inputs:
+  cache-hit:
+    description: Cache hit output from setup-fast-dotnet
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Prune redundant NuGet cache files
+      if: inputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        NUGET_PACKAGES: ${{ runner.temp }}\nuget-packages
+      run: |
+        if (Test-Path -LiteralPath $env:NUGET_PACKAGES) {
+          Get-ChildItem -LiteralPath $env:NUGET_PACKAGES -Recurse -File -Include *.nupkg,*.p7s,*.pdb,*.png |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+        }
+
+    - name: Save pruned NuGet cache
+      if: inputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ runner.temp }}\nuget-packages
+        key: nuget-v2-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}

@@ -1,10 +1,18 @@
-# 配布する VSIX と、SHA-256、リリースノートを artifacts/release に作る。
+﻿# 配布する VSIX と、SHA-256、リリースノートを artifacts/release に作る。
+param(
+    [string]$Configuration = "Release",
+    [string]$OutputDir = "artifacts\release",
+    [switch]$LockedMode,
+    [switch]$OfflineRestore,
+    [switch]$Deterministic
+)
+
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $root "src\GhostTextVsix\GhostTextVsix.csproj"
-$vsix = Join-Path $root "src\GhostTextVsix\bin\Release\net48\GhostTextVsix.vsix"
-$output = Join-Path $root "artifacts\release"
+$vsix = Join-Path $root "src\GhostTextVsix\bin\$Configuration\net48\GhostTextVsix.vsix"
+$output = if ([System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir } else { Join-Path $root $OutputDir }
 
 [xml]$manifest = Get-Content (Join-Path $root "src\GhostTextVsix\source.extension.vsixmanifest")
 $version = $manifest.PackageManifest.Metadata.Identity.Version
@@ -16,7 +24,33 @@ if (Test-Path $output) {
 }
 
 New-Item $output -ItemType Directory | Out-Null
-dotnet build $project -c Release -t:Rebuild
+
+$buildArgs = @(
+    "build",
+    $project,
+    "-c", $Configuration,
+    "-m",
+    "/nodeReuse:false",
+    "/p:BuildInParallel=true",
+    "-v:minimal"
+)
+
+if ($LockedMode) {
+    $buildArgs += "/p:RestoreLockedMode=true"
+}
+
+if ($OfflineRestore) {
+    $buildArgs += "/p:RestoreSources="
+    $buildArgs += "/p:RestoreIgnoreFailedSources=true"
+    $buildArgs += "/p:RestoreNoHttpCache=true"
+}
+
+if ($Deterministic) {
+    $buildArgs += "/p:Deterministic=true"
+    $buildArgs += "/p:ContinuousIntegrationBuild=true"
+}
+
+dotnet @buildArgs
 if ($LASTEXITCODE -ne 0) {
     throw "ビルドに失敗しました。終了コード: $LASTEXITCODE"
 }

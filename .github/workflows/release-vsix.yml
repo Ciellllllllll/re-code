@@ -6,27 +6,78 @@ on:
       - "v*"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
   attestations: write
   id-token: write
 
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  DOTNET_GENERATE_ASPNET_CERTIFICATE: "0"
+  MSBUILDDISABLENODEREUSE: "1"
+  NUGET_XMLDOC_MODE: "skip"
+
 jobs:
   build-release:
     runs-on: windows-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@9a946fdbd5fb07b82b2f5a4466058b876ab72bb2
         with:
-          dotnet-version: "10.0.x"
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify tag matches VSIX manifest version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tagVersion = "${{ github.ref_name }}".TrimStart('v')
+          [xml]$manifest = Get-Content -LiteralPath src\GhostTextVsix\source.extension.vsixmanifest
+          $ns = New-Object System.Xml.XmlNamespaceManager($manifest.NameTable)
+          $ns.AddNamespace("vsix", "http://schemas.microsoft.com/developer/vsx-schema/2011")
+          $manifestVersion = $manifest.SelectSingleNode("/vsix:PackageManifest/vsix:Metadata/vsix:Identity", $ns).Version
+          if ($tagVersion -ne $manifestVersion) {
+            throw "Tag version ($tagVersion) does not match source.extension.vsixmanifest version ($manifestVersion)."
+          }
+          Write-Host "Verified release version: $manifestVersion"
+
+      - name: Setup fast .NET and NuGet cache
+        id: setup
+        uses: ./.github/actions/setup-fast-dotnet
 
       - name: Build VSIX release artifact
         shell: pwsh
-        run: .\scripts\build-release.ps1
+        env:
+          NUGET_PACKAGES: ${{ runner.temp }}\nuget-packages
+          CACHE_HIT: ${{ steps.setup.outputs.cache-hit }}
+        run: |
+          $buildArgs = @{
+            Configuration = "Release"
+            OutputDir     = "artifacts\release"
+            LockedMode    = $true
+            Deterministic = $true
+          }
+          if ($env:CACHE_HIT -eq "true") {
+            $buildArgs.OfflineRestore = $true
+          }
+          .\scripts\build-release.ps1 @buildArgs
+
+      - name: Verify VSIX package integrity
+        shell: pwsh
+        run: .\scripts\verify-vsix.ps1 -VsixPath artifacts\release
+
+      - name: Save pruned NuGet cache
+        uses: ./.github/actions/save-pruned-nuget
+        with:
+          cache-hit: ${{ steps.setup.outputs.cache-hit }}
 
       - name: Resolve release VSIX path
         id: resolve_vsix
@@ -48,6 +99,7 @@ jobs:
         with:
           name: re-code-release
           path: artifacts/release/*
+          if-no-files-found: error
 
       - name: Publish GitHub release assets
         if: startsWith(github.ref, 'refs/tags/')

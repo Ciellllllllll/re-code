@@ -1,0 +1,37 @@
+name: cache-cleanup
+
+on:
+  pull_request:
+    types:
+      - closed
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Delete PR-scoped caches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          set -euo pipefail
+          ids=$(gh api "repos/${GH_REPO}/actions/caches?ref=${PR_REF}" --jq '.actions_caches[].id')
+          if [ -z "${ids}" ]; then
+            echo "No caches found for ${PR_REF}."
+            exit 0
+          fi
+          for id in ${ids}; do
+            echo "Deleting cache ${id} for ${PR_REF}"
+            gh api -X DELETE "repos/${GH_REPO}/actions/caches/${id}" || true
+          done
