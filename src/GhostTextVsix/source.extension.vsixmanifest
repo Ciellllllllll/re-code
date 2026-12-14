@@ -3,7 +3,7 @@
   <Metadata>
     <Identity Id="GhostTextVsix.0fd3a8ea-948f-4c4c-97b0-3bba43fc8630" Version="0.9.1" Language="en-US" Publisher="Ciellllllllll" />
     <DisplayName>re:code</DisplayName>
-    <Description xml:space="preserve">AI ghost text completion for C/C++ in Visual Studio 2022.</Description>
+    <Description xml:space="preserve">PC の中だけで動く AI コード補完。API キーは不要で、コードは外に送られません。</Description>
     <MoreInfo>https://github.com/Ciellllllllll/re-code</MoreInfo>
   </Metadata>
   <Installation>

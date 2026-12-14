@@ -1,0 +1,159 @@
+name: lint
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/**"
+      - "scripts/**"
+      - "src/**/*.vsixmanifest"
+  pull_request:
+    branches:
+      - master
+    paths:
+      - ".github/**"
+      - "scripts/**"
+      - "src/**/*.vsixmanifest"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+permissions:
+  contents: read
+
+env:
+  ACTIONLINT_VERSION: "1.7.12"
+  ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Cache actionlint
+        id: actionlint-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/actionlint
+          key: actionlint-linux-amd64-${{ env.ACTIONLINT_VERSION }}
+
+      - name: Install actionlint
+        if: steps.actionlint-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/actionlint"
+          archive="${RUNNER_TEMP}/actionlint.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "${archive}"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "${archive}" -C "${RUNNER_TEMP}/actionlint" actionlint
+          rm -f "${archive}"
+
+      - name: Run actionlint
+        shell: bash
+        run: |
+          "${RUNNER_TEMP}/actionlint/actionlint" -color
+
+      - name: Validate GitHub YAML, SHA pins, and secret hygiene
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, re, subprocess, sys, yaml
+
+          sha_re = re.compile(r'^[^@]+@[0-9a-f]{40}$')
+          forbidden_file_re = re.compile(r'(^|/)(\.env(\..+)?|.*\.(pem|key|pfx|p12))$', re.IGNORECASE)
+          secret_literal_re = re.compile(r'(-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,})')
+          errors = []
+
+          for path in sorted(glob.glob('.github/**/*.yml', recursive=True)):
+              with open(path, 'r', encoding='utf-8') as f:
+                  data = yaml.safe_load(f)
+              if not isinstance(data, dict):
+                  errors.append(f"{path}: root must be a YAML mapping")
+                  continue
+              if path.startswith('.github/workflows/'):
+                  jobs = data.get('jobs', {})
+                  for job_name, job in (jobs or {}).items():
+                      for step in (job or {}).get('steps', []) or []:
+                          uses = step.get('uses')
+                          if uses and not uses.startswith('./') and not sha_re.match(uses):
+                              errors.append(f"{path} ({job_name}): action must be pinned to a 40-char SHA: {uses}")
+              elif path.startswith('.github/actions/'):
+                  for step in ((data.get('runs') or {}).get('steps') or []):
+                      uses = step.get('uses')
+                      if uses and not uses.startswith('./') and not sha_re.match(uses):
+                          errors.append(f"{path}: action must be pinned to a 40-char SHA: {uses}")
+
+          tracked = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+          for path in tracked:
+              if forbidden_file_re.search(path):
+                  errors.append(f"Forbidden sensitive file tracked in git: {path}")
+                  continue
+              try:
+                  with open(path, 'r', encoding='utf-8') as f:
+                      content = f.read()
+              except (UnicodeDecodeError, OSError):
+                  continue
+              if secret_literal_re.search(content):
+                  errors.append(f"High-confidence secret literal detected in {path}")
+
+          if errors:
+              for e in errors:
+                  print(f"::error::{e}")
+              sys.exit(1)
+          print("All GitHub YAML files, action pins, and secret hygiene checks passed.")
+          PY
+
+      - name: Validate PowerShell scripts syntax
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem -LiteralPath scripts -Filter *.ps1) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $failed = $true
+              foreach ($err in $errors) {
+                Write-Host "::error file=$($file.FullName),line=$($err.Extent.StartLineNumber)::$($err.Message)"
+              }
+            }
+          }
+          if ($failed) {
+            throw "PowerShell syntax validation failed."
+          }
+          Write-Host "All PowerShell scripts parsed cleanly."
+
+      - name: Validate VSIX manifest
+        shell: pwsh
+        run: |
+          $manifestPath = "src/GhostTextVsix/source.extension.vsixmanifest"
+          [xml]$manifest = Get-Content -LiteralPath $manifestPath
+          $ns = New-Object System.Xml.XmlNamespaceManager($manifest.NameTable)
+          $ns.AddNamespace("vsix", "http://schemas.microsoft.com/developer/vsx-schema/2011")
+
+          $identity = $manifest.SelectSingleNode("/vsix:PackageManifest/vsix:Metadata/vsix:Identity", $ns)
+          if ($null -eq $identity -or [string]::IsNullOrWhiteSpace($identity.Id)) {
+            throw "Identity/@Id is missing in $manifestPath"
+          }
+          if ($identity.Version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
+            throw "Identity/@Version is not a valid version: $($identity.Version)"
+          }
+
+          $assetTypes = @($manifest.SelectNodes("/vsix:PackageManifest/vsix:Assets/vsix:Asset", $ns) | ForEach-Object { $_.Type })
+          foreach ($required in @("Microsoft.VisualStudio.VsPackage", "Microsoft.VisualStudio.MefComponent")) {
+            if ($assetTypes -notcontains $required) {
+              throw "Required Asset type missing in ${manifestPath}: $required"
+            }
+          }
+          Write-Host "Validated $manifestPath (Version=$($identity.Version))."

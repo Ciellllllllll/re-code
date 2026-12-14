@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable"
+              xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Include href="KnownImageIds.vsct" />
+
+  <Commands package="guidRecodePackage">
+    <Groups>
+      <Group guid="guidRecodeCommandSet" id="ToolsMenuGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+      <Group guid="guidRecodeCommandSet" id="RecodeMenuGroup" priority="0x0100">
+        <Parent guid="guidRecodeCommandSet" id="RecodeMenu" />
+      </Group>
+      <Group guid="guidRecodeCommandSet" id="ToolbarGroup" priority="0x0F00">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_TOOL_STANDARD" />
+      </Group>
+    </Groups>
+
+    <Menus>
+      <Menu guid="guidRecodeCommandSet" id="RecodeMenu" priority="0x0100" type="Menu">
+        <Parent guid="guidRecodeCommandSet" id="ToolsMenuGroup" />
+        <Strings>
+          <ButtonText>re:code</ButtonText>
+        </Strings>
+      </Menu>
+    </Menus>
+
+    <Buttons>
+      <Button guid="guidRecodeCommandSet" id="ToggleLocalAiCommand" priority="0x0100" type="Button">
+        <Parent guid="guidRecodeCommandSet" id="ToolbarGroup" />
+        <Icon guid="ImageCatalogGuid" id="AutoComplete" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <CommandFlag>IconAndText</CommandFlag>
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings>
+          <ButtonText>AI 補完</ButtonText>
+          <ToolTipText>ローカル AI を起動/停止</ToolTipText>
+          <CommandName>ローカル AI を起動/停止</CommandName>
+          <CanonicalName>.Recode.ToggleLocalAi</CanonicalName>
+          <LocCanonicalName>.Recode.ToggleLocalAi</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidRecodeCommandSet" id="GenerateCompletionCommand" priority="0x0200" type="Button">
+        <Parent guid="guidRecodeCommandSet" id="RecodeMenuGroup" />
+        <Strings>
+          <ButtonText>今すぐ補完</ButtonText>
+          <CanonicalName>.Recode.GenerateCompletion</CanonicalName>
+          <LocCanonicalName>.Recode.GenerateCompletion</LocCanonicalName>
+        </Strings>
+      </Button>
+
+      <Button guid="guidRecodeCommandSet" id="OpenSettingsCommand" priority="0x0300" type="Button">
+        <Parent guid="guidRecodeCommandSet" id="RecodeMenuGroup" />
+        <Strings>
+          <ButtonText>設定...</ButtonText>
+          <CanonicalName>.Recode.OpenSettings</CanonicalName>
+          <LocCanonicalName>.Recode.OpenSettings</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <CommandPlacements>
+    <CommandPlacement guid="guidRecodeCommandSet" id="ToggleLocalAiCommand" priority="0x0100">
+      <Parent guid="guidRecodeCommandSet" id="RecodeMenuGroup" />
+    </CommandPlacement>
+  </CommandPlacements>
+
+  <KeyBindings>
+    <KeyBinding guid="guidRecodeCommandSet" id="GenerateCompletionCommand" editor="guidVSStd97" key1="VK_OEM_5" mod1="Control Alt" />
+  </KeyBindings>
+
+  <Symbols>
+    <GuidSymbol name="guidRecodePackage" value="{8069B8EC-D030-4EE5-8087-D8836B9B782D}" />
+    <GuidSymbol name="guidRecodeCommandSet" value="{76536124-040C-4D72-9DC4-D3B184B79536}">
+      <IDSymbol name="ToolsMenuGroup" value="0x1020" />
+      <IDSymbol name="RecodeMenuGroup" value="0x1021" />
+      <IDSymbol name="ToolbarGroup" value="0x1022" />
+      <IDSymbol name="RecodeMenu" value="0x1030" />
+      <IDSymbol name="GenerateCompletionCommand" value="0x0100" />
+      <IDSymbol name="OpenSettingsCommand" value="0x0102" />
+      <IDSymbol name="ToggleLocalAiCommand" value="0x0104" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

@@ -1,103 +1,91 @@
 # re:code
 
-## 概要
+Visual Studio 2022 用の AI コード補完です。入力の続きが灰色で表示され、`Tab` で確定できます。
 
-`re:code` は Visual Studio 2022 向けの VSIX 拡張機能です。  
-C / C++ の編集中に AI 補完候補を Ghost Text としてエディター上へ表示し、`Tab` で採用できます。
+- AI は PC の中だけで動きます。API キーも料金も不要で、コードが外に送られることはありません。
+- C / C++ を中心に、Visual Studio で開けるコード全般で使えます。
 
-主な用途:
+## 使い方
 
-- C / C++ コード補完の支援
-- Ghost Text による軽量な補完提示
-- DeepSeek などの OpenAI 互換 API を使った補完
+1. [Releases](https://github.com/Ciellllllllll/re-code/releases) から `.vsix` をダウンロードし、Visual Studio を閉じてからダブルクリックします。
+2. Visual Studio を開き、ツールバーの **AI 補完** を押します。
+3. 初回だけ AI のダウンロードを待ちます。進み具合はボタンに表示されます。
 
-## インストール方法
+もう一度 **AI 補完** を押すと止まります。次に Visual Studio を開いたときは、前回の状態から始まります。
+Visual Studio を閉じると AI も終了します。強制終了やクラッシュの場合も残りません。
 
-1. GitHub Releases から最新の `.vsix` をダウンロードします。
-2. Visual Studio 2022 を終了します。
-3. ダウンロードした `.vsix` をダブルクリックします。
-4. VSIX Installer の内容を確認してインストールします。
-5. Visual Studio 2022 を起動します。
-6. `ツール > オプション > re:code` を開き、使用する Provider、Model、API Key を設定します。
-7. 初期状態では自動補完は `OFF` です。必要な場合だけ有効化してください。
+### 操作
 
-## Security Notice
+| キー | 動作 |
+|---|---|
+| `Tab` | 補完をすべて確定する |
+| `Ctrl` + `→` | 次の単語まで確定する |
+| `Esc` | 補完を消す |
+| `Ctrl` + `Alt` + `\` | 今すぐ補完する |
 
-- 現在の VSIX は未署名です。
-- 公式の Release asset は GitHub Actions で生成されます。
-- ランダムな第三者ミラーや、出所が確認できない VSIX はインストールしないでください。
-- インストール前に SHA-256 と GitHub Artifact Attestation を確認してください。
+補完の色は、`ツール > オプション > 環境 > フォントおよび色` の「re:code 補完」で変えられます。
 
-## Release Verification
+## 設定
 
-SHA-256 の確認:
+`ツール > re:code > 設定...` で開きます。普段は変える必要はありません。
 
-```powershell
-Get-FileHash .\<VSIX_FILE_NAME> -Algorithm SHA256
-```
+| 項目 | 説明 |
+|---|---|
+| 自動で補完する | オフにすると、`Ctrl` + `Alt` + `\` を押したときだけ補完します。 |
+| モデル | 補完を作る AI。下の表から選びます。 |
+| 外部の llama-server | 自分で用意した [llama-server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) の URL。コードはその URL に送られます。 |
 
-GitHub Artifact Attestation の確認:
+選べるモデルは次のとおりです。動くのは選んだ1つだけです。初めて選んだときにダウンロードします。
 
-```powershell
-gh attestation verify .\<VSIX_FILE_NAME> -R Ciellllllllll/re-code
-```
+| モデル | ダウンロード | 使う GPU メモリ | C++ の一致率 | ライセンス |
+|---|---|---|---|---|
+| Qwen2.5-Coder 0.5B | 0.5 GB | 0.9 GB | 54% | Apache-2.0 |
+| **Qwen2.5-Coder 1.5B**（最初の設定） | 1.6 GB | 2.3 GB | 63% | Apache-2.0 |
+| Qwen2.5-Coder 3B | 3.3 GB | 3.9 GB | 67% | [Qwen Research](https://huggingface.co/Qwen/Qwen2.5-Coder-3B/blob/main/LICENSE)（研究・評価のみ。商用不可） |
+| Qwen2.5-Coder 7B | 4.7 GB | 5.2 GB | 72% | Apache-2.0 |
+| Mellum 4B | 4.3 GB | 6.2 GB | 66% | Apache-2.0 |
+| StarCoder2 3B | 3.2 GB | 3.8 GB | 66% | [BigCode OpenRAIL-M](https://huggingface.co/spaces/bigcode/bigcode-model-license-agreement)（用途の制限あり） |
+| StarCoder2 7B | 4.4 GB | 5.2 GB | 68% | 同上 |
+| CodeGemma 2B | 2.7 GB | 3.0 GB | 51% | [Gemma Terms of Use](https://ai.google.dev/gemma/terms)（用途の制限あり） |
 
-Release に含まれる `SHA256SUMS.txt` と、手元で計算した SHA-256 が一致することを確認してください。
+一致率は、実在する C++ の行を伏せて当てさせた結果です（`tools/RecodeBench`、400問、RTX 5080）。ほかの言語では測っていません。
 
-## Privacy / Data Transmission Summary
+10分間補完を使わないと、AI は GPU メモリを空けます。次に入力すると自動で戻りますが、最初の補完だけ数秒かかります。
 
-- オンライン Provider を使う場合、補完に必要な編集中コンテキストが選択中 Provider へ送信されることがあります。
-- 送信される可能性があるデータは、現在の編集コンテキスト、設定に応じた周辺 prefix / suffix 行、選択中 Provider / Model 情報、補完リクエストに必要な prompt です。
-- API Key、リポジトリ全体、無関係なファイルは送信対象ではありません。
-- Provider / Model / API Key が未設定の場合、オンライン補完リクエストは送信されません。
-- 自動補完は初期状態で `OFF` です。
-- ログには API Key、ソースコード本文全文、prompt 全文、AI 応答全文を出さない方針です。
+## 動作環境
 
-## 動作要件
+- Visual Studio 2022（Community / Professional / Enterprise）、64 bit 版 Windows
+- Vulkan に対応した GPU を推奨します。GPU がなくても CPU で動きますが、補完が出るまでの時間は長くなります。
 
-- IDE:
-  Visual Studio 2022 Community / Professional / Enterprise
-- 対象アーキテクチャ:
-  64-bit Visual Studio 2022
-- OS:
-  Visual Studio 2022 がサポートする Windows 環境
-- ランタイム:
-  .NET Framework 4.8
-- 対応言語:
-  C / C++
-- インストール形式:
-  VSIX
-- API 利用:
-  クラウド系 Provider を使う場合は、対応する API Key が必要
-- 通信:
-  オンライン Provider を使う場合は対象 API endpoint へ到達できるネットワーク接続が必要
-- 未設定時の挙動:
-  Provider 未設定、または API Key 必須 Provider で API Key 未設定の場合、補完通信は実行されません
-- 送信されるデータ:
-  補完要求時には、ファイルパス、カーソル位置周辺の prefix / suffix、現在行の prefix をプロバイダーへ送信します
-- 除外対象:
-  `.env`、`.env.*`、`secrets.*`、`credentials.*`、`.key`、`.pem`、`.pfx`、`.cer`、`.crt` に加え、`.git`、`.vs`、`build`、`out`、`x64`、`x86`、`Debug`、`Release`、`.vscode`、`node_modules`、`vcpkg_installed` 配下のファイルは収集対象から外します
-- マスク:
-  `API_KEY`、`SECRET`、`TOKEN`、`PASSWORD`、`PRIVATE_KEY`、`ACCESS_TOKEN`、`CLIENT_SECRET`、`Bearer` などを含む行は送信前にパターンベースでマスクします
-- マスクの限界:
-  正規表現に一致しない秘密情報、分割された値、独自形式の資格情報、ファイルパス自体は完全には保護できません。機密コードや秘密情報を含むファイルでは利用しないでください
+AI の本体には [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）を使います。モデルとともに [GitHub](https://github.com) と [Hugging Face](https://huggingface.co) からダウンロードし、`%LOCALAPPDATA%\re-code` に保存します。アンインストール後に不要なら、このフォルダーを削除してください。
 
-## ローカル検証
+## ファイルの確認
 
-Experimental Instance での検証:
+VSIX は未署名です。このリポジトリの GitHub Actions で作られたものかどうかは、次のコマンドで確認できます。
 
 ```powershell
-.\scripts\dev-exp.ps1 -Launch
+Get-FileHash .\<VSIX のファイル名> -Algorithm SHA256   # SHA256SUMS.txt と比べる
+gh attestation verify .\<VSIX のファイル名> -R Ciellllllllll/re-code
 ```
 
-Release VSIX の生成確認:
+## 開発
 
-```powershell
-.\scripts\build-release.ps1
-```
-
-通常ビルド確認:
+.NET SDK 10 と Visual Studio 2022 が必要です。
 
 ```powershell
 dotnet build GhostText.sln
+dotnet test GhostText.sln
+
+# 普段の環境に影響しない、動作確認用の Visual Studio に入れて開く
+.\scripts\dev-exp.ps1 -Launch
+
+# 配布用の VSIX を artifacts/release に作る
+.\scripts\build-release.ps1
+```
+
+補完の一致率と速さは、手元の C / C++ のソースコードで測れます。ローカル AI を起動した状態で実行してください。
+
+```powershell
+$port = (Get-Content "$env:LOCALAPPDATA\re-code\server.txt")[0]
+dotnet run --project tools/RecodeBench -- <ソースのフォルダー> --server "http://127.0.0.1:$port"
 ```

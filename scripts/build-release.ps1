@@ -1,150 +1,83 @@
+﻿# 配布する VSIX と、SHA-256、リリースノートを artifacts/release に作る。
 param(
     [string]$Configuration = "Release",
-    [string]$OutputDir = "artifacts\release"
+    [string]$OutputDir = "artifacts\release",
+    [switch]$LockedMode,
+    [switch]$OfflineRestore,
+    [switch]$Deterministic
 )
 
 $ErrorActionPreference = "Stop"
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$projectPath = Join-Path $repoRoot "src\GhostTextVsix\GhostTextVsix.csproj"
-$pkgdefPath = Join-Path $repoRoot "src\GhostTextVsix\obj\$Configuration\net48\GhostTextVsix.pkgdef"
-$vsixPath = Join-Path $repoRoot "src\GhostTextVsix\.vsix"
-$manifestPath = Join-Path $repoRoot "src\GhostTextVsix\source.extension.vsixmanifest"
-$artifactRoot = Join-Path $repoRoot $OutputDir
-$repositorySlug = "Ciellllllllll/re-code"
+$root = Split-Path $PSScriptRoot -Parent
+$project = Join-Path $root "src\GhostTextVsix\GhostTextVsix.csproj"
+$vsix = Join-Path $root "src\GhostTextVsix\bin\$Configuration\net48\GhostTextVsix.vsix"
+$output = if ([System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir } else { Join-Path $root $OutputDir }
 
-function Remove-PathIfExists {
-    param(
-        [string]$Path
-    )
+[xml]$manifest = Get-Content (Join-Path $root "src\GhostTextVsix\source.extension.vsixmanifest")
+$version = $manifest.PackageManifest.Metadata.Identity.Version
+$name = "re-code-v$version.vsix"
 
-    if (!(Test-Path -LiteralPath $Path)) {
-        return
-    }
-
-    try {
-        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
-    }
-    catch {
-        if ([System.IO.Directory]::Exists($Path)) {
-            [System.IO.Directory]::Delete($Path, $true)
-        }
-        elseif ([System.IO.File]::Exists($Path)) {
-            [System.IO.File]::Delete($Path)
-        }
-        else {
-            throw
-        }
-    }
+# 前回の生成物が混ざらないよう、出力先を空にしてからビルドする。
+if (Test-Path $output) {
+    Remove-Item $output -Recurse -Force
 }
 
-if (!(Test-Path -LiteralPath $projectPath)) {
-    throw "Project not found: $projectPath"
-}
+New-Item $output -ItemType Directory | Out-Null
 
-[xml]$manifest = Get-Content -LiteralPath $manifestPath
-$ns = New-Object System.Xml.XmlNamespaceManager($manifest.NameTable)
-$ns.AddNamespace("vsix", "http://schemas.microsoft.com/developer/vsx-schema/2011")
-$identity = $manifest.SelectSingleNode("/vsix:PackageManifest/vsix:Metadata/vsix:Identity", $ns)
-
-if ($null -eq $identity) {
-    throw "Could not read VSIX identity from $manifestPath"
-}
-
-$version = $identity.Version
-$displayName = $manifest.SelectSingleNode("/vsix:PackageManifest/vsix:Metadata/vsix:DisplayName", $ns).InnerText
-$safeName = ($displayName -replace '[^A-Za-z0-9._-]', '-').ToLowerInvariant()
-$releaseVsixName = "$safeName-v$version.vsix"
-$releaseVsixPath = Join-Path $artifactRoot $releaseVsixName
-$releaseNotesPath = Join-Path $artifactRoot "release-notes.md"
-$sha256Path = Join-Path $artifactRoot "SHA256SUMS.txt"
-
-Write-Host "== re:code release build ==" -ForegroundColor Cyan
-Write-Host "Configuration: $Configuration"
-Write-Host "Version: $version"
-
-Set-Location $repoRoot
-
-Remove-PathIfExists $artifactRoot
-Remove-PathIfExists (Join-Path $repoRoot "src\GhostTextVsix\bin")
-Remove-PathIfExists (Join-Path $repoRoot "src\GhostTextVsix\obj")
-Remove-PathIfExists $vsixPath
-
-$buildArguments = @(
-    $projectPath,
-    "/restore",
-    "/t:Rebuild;GeneratePkgDef;CreateVsixContainer",
-    "/p:Configuration=$Configuration",
-    "/p:DeployExtension=false",
-    "/p:CreateVsixContainer=true",
-    "/v:minimal"
+$buildArgs = @(
+    "build",
+    $project,
+    "-c", $Configuration,
+    "-m",
+    "/nodeReuse:false",
+    "/p:BuildInParallel=true",
+    "-v:minimal"
 )
 
-dotnet msbuild @buildArguments
+if ($LockedMode) {
+    $buildArgs += "/p:RestoreLockedMode=true"
+}
 
+if ($OfflineRestore) {
+    $buildArgs += "/p:RestoreSources="
+    $buildArgs += "/p:RestoreIgnoreFailedSources=true"
+    $buildArgs += "/p:RestoreNoHttpCache=true"
+}
+
+if ($Deterministic) {
+    $buildArgs += "/p:Deterministic=true"
+    $buildArgs += "/p:ContinuousIntegrationBuild=true"
+}
+
+dotnet @buildArgs
 if ($LASTEXITCODE -ne 0) {
-    throw "Release build failed. ExitCode=$LASTEXITCODE"
+    throw "ビルドに失敗しました。終了コード: $LASTEXITCODE"
 }
 
-if (!(Test-Path -LiteralPath $pkgdefPath)) {
-    throw "pkgdef was not generated: $pkgdefPath"
-}
+Copy-Item $vsix (Join-Path $output $name)
+$hash = (Get-FileHash (Join-Path $output $name) -Algorithm SHA256).Hash
+"$hash  $name" | Set-Content (Join-Path $output "SHA256SUMS.txt") -Encoding ascii
 
-if (!(Test-Path -LiteralPath $vsixPath)) {
-    throw "VSIX was not generated: $vsixPath"
-}
+@"
+# re:code v$version
 
-New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
-Copy-Item -LiteralPath $vsixPath -Destination $releaseVsixPath -Force
+## インストール
 
-$hash = Get-FileHash -LiteralPath $releaseVsixPath -Algorithm SHA256
-"$($hash.Hash)  $releaseVsixName" | Set-Content -LiteralPath $sha256Path -Encoding ascii
+1. Visual Studio 2022 を終了します。
+2. ``$name`` をダウンロードし、ダブルクリックします。
+3. Visual Studio を開き、ツールバーの「AI 補完」を押します。
 
-$releaseNotes = @(
-    "# re:code v$version",
-    "",
-    "## What's Included",
-    "",
-    "- Visual Studio 2022 extension package: $releaseVsixName",
-    "- SHA-256 checksum: SHA256SUMS.txt",
-    "- This VSIX is currently unsigned.",
-    "- The asset is generated by GitHub Actions.",
-    "",
-    "## Installation",
-    "",
-    "1. Close Visual Studio 2022.",
-    "2. Download $releaseVsixName.",
-    "3. Double-click the file to launch the VSIX installer.",
-    "4. Reopen Visual Studio after the installer completes.",
-    "",
-    "## Integrity Verification",
-    "",
-    "PowerShell checksum verification:",
-    "",
-    "Get-FileHash .\$releaseVsixName -Algorithm SHA256",
-    "Get-Content .\SHA256SUMS.txt",
-    "",
-    "GitHub artifact attestation verification:",
-    "",
-    "Requires GitHub CLI (gh) with the attestation feature available.",
-    "",
-    "gh attestation verify .\$releaseVsixName -R $repositorySlug",
-    "",
-    "## Privacy And Defaults",
-    "",
-    "- Automatic completion is disabled by default.",
-    "- No completion request is sent until provider/model/API key are configured and the feature is enabled.",
-    "",
-    "## Notes",
-    "",
-    "- Supported IDEs: Visual Studio 2022 Community / Professional / Enterprise",
-    "- Target files: C / C++",
-    "- Configure your provider and API key from Tools > Options > re:code",
-    "- Code signing: unsigned for current friend/community distribution"
-) -join [Environment]::NewLine
+初回だけ、ローカル AI（1.6 GB）をダウンロードします。API キーは不要です。コードが PC の外に送られることはありません。
 
-$releaseNotes | Set-Content -LiteralPath $releaseNotesPath -Encoding utf8
+## ファイルの確認
 
-Write-Host "Release artifact created:" -ForegroundColor Green
-Get-Item -LiteralPath $releaseVsixPath, $sha256Path, $releaseNotesPath |
-    Select-Object FullName, Length, LastWriteTime
+この VSIX は未署名です。GitHub Actions で作られたものかどうかは、次のコマンドで確認できます。
+
+``````powershell
+Get-FileHash .\$name -Algorithm SHA256
+gh attestation verify .\$name -R Ciellllllllll/re-code
+``````
+"@ | Set-Content (Join-Path $output "release-notes.md") -Encoding utf8
+
+Get-ChildItem $output

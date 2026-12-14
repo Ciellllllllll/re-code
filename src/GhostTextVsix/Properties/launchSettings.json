@@ -1,13 +1,9 @@
 {
   "profiles": {
-    "GhostTextVsix": {
-      "commandName": "Project"
-    },
-    "プロファイル 1": {
+    "Experimental Instance": {
       "commandName": "Executable",
-      "executablePath": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\devenv.exe",
-      "commandLineArgs": "/rootsuffix Exp",
-      "workingDirectory": "D:\\Git\\GhostText"
+      "executablePath": "$(DevEnvDir)devenv.exe",
+      "commandLineArgs": "/rootsuffix Exp"
     }
   }
 }

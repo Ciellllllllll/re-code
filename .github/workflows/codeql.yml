@@ -4,30 +4,54 @@ on:
   push:
     branches:
       - master
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "tools/**"
+      - "GhostText.sln"
+      - "Directory.Build.props"
+      - ".github/workflows/codeql.yml"
   pull_request:
     branches:
       - master
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "tools/**"
+      - "GhostText.sln"
+      - "Directory.Build.props"
+      - ".github/workflows/codeql.yml"
+  schedule:
+    - cron: "30 1 * * 1"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
 permissions:
+  actions: read
   contents: read
   security-events: write
 
 jobs:
   analyze:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@8aad20d150bbac5944a9f9d289da16a4b0d87c1e
         with:
           languages: csharp
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@8aad20d150bbac5944a9f9d289da16a4b0d87c1e
+          build-mode: none
+          dependency-caching: true
 
       - name: Analyze
         uses: github/codeql-action/analyze@8aad20d150bbac5944a9f9d289da16a4b0d87c1e
