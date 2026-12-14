@@ -1,175 +1,76 @@
 using System;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.OLE.Interop;
-using Microsoft.VisualStudio.Editor;
-using Microsoft.VisualStudio.Language.Intellisense;
-using Microsoft.VisualStudio.Language.Intellisense.AsyncCompletion;
-using Microsoft.VisualStudio.Text.Editor;
+using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.TextManager.Interop;
 
 namespace GhostTextVsix.Editor;
 
+/// <summary>
+/// 補完の表示中だけ、Tab（すべて確定）、Ctrl+→（次の単語まで確定）、Esc（消す）を受け取る。
+/// キーではなくコマンドで判定するので、ショートカットを変えている場合もそのまま働く。
+/// </summary>
 internal sealed class GhostTextCommandFilter : IOleCommandTarget
 {
-    private readonly IWpfTextView _view;
-    private readonly IVsEditorAdaptersFactoryService _editorAdaptersFactoryService;
-    private readonly ICompletionBroker _completionBroker;
-    private readonly IAsyncCompletionBroker _asyncCompletionBroker;
-    private readonly CppDocumentDetector _detector = new();
-    private IOleCommandTarget _next;
+    private readonly GhostTextController _controller;
+    private readonly IOleCommandTarget _next;
 
-    public GhostTextCommandFilter(
-        IWpfTextView view,
-        IVsEditorAdaptersFactoryService editorAdaptersFactoryService,
-        ICompletionBroker completionBroker,
-        IAsyncCompletionBroker asyncCompletionBroker)
+    private GhostTextCommandFilter(GhostTextController controller, IVsTextView textView)
     {
-        _view = view;
-        _editorAdaptersFactoryService = editorAdaptersFactoryService;
-        _completionBroker = completionBroker;
-        _asyncCompletionBroker = asyncCompletionBroker;
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _controller = controller;
+        ErrorHandler.ThrowOnFailure(textView.AddCommandFilter(this, out _next));
     }
 
-    public void Attach()
+    public static void Attach(GhostTextController controller, IVsTextView textView)
     {
-        var adapter = _editorAdaptersFactoryService.GetViewAdapter(_view);
-        if (adapter is IVsTextView)
-        {
-            adapter.AddCommandFilter(this, out _next);
-        }
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _ = new GhostTextCommandFilter(controller, textView);
     }
 
-    public int QueryStatus(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText)
+    public int QueryStatus(ref Guid commandGroup, uint commandCount, OLECMD[] commands, IntPtr text)
     {
-        return _next?.QueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText) ?? VSConstants.S_OK;
+        ThreadHelper.ThrowIfNotOnUIThread();
+        return _next.QueryStatus(ref commandGroup, commandCount, commands, text);
     }
 
-    public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
+    public int Exec(ref Guid commandGroup, uint commandId, uint options, IntPtr input, IntPtr output)
     {
-        var commandName = GetCommandName(pguidCmdGroup, nCmdID);
-        if (!_detector.IsSupported(_view.TextBuffer.GetFileName()))
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_controller.IsVisible && commandGroup == VSConstants.VSStd2K && TryHandle((VSConstants.VSStd2KCmdID)commandId))
         {
-            if (IsTabCommand(pguidCmdGroup, nCmdID))
-            {
-                GhostTextBroker.LogInfo($"Tab passed to next command target. Reason=UnsupportedFile, CommandGroup={pguidCmdGroup}, CommandId={nCmdID}, CommandName={commandName}");
-            }
-
-            return _next?.Exec(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut) ?? VSConstants.S_OK;
+            return VSConstants.S_OK;
         }
 
-        var shouldScheduleAutoCompletion = false;
-        if (IsTabCommand(pguidCmdGroup, nCmdID))
+        var result = _next.Exec(ref commandGroup, commandId, options, input, output);
+        if (commandGroup == VSConstants.VSStd2K && IsTyping((VSConstants.VSStd2KCmdID)commandId))
         {
-            var ghostTextActive = GhostTextBroker.IsActive(_view);
-            var legacyCompletionActive = IsLegacyCompletionSessionActive();
-            var asyncCompletionActive = IsAsyncCompletionSessionActive();
-            var textViewMatchesActiveSession = GhostTextBroker.HasExactActiveSession(_view);
-            GhostTextBroker.LogInfo($"Tab command received. CommandGroup={pguidCmdGroup}, CommandId={nCmdID}, CommandName={commandName}, ViewId={GhostTextBroker.GetViewId(_view)}, GhostText active on Tab={ghostTextActive}, Tab textView matches active session={textViewMatchesActiveSession}, AsyncCompletion active={asyncCompletionActive}, LegacyCompletion active={legacyCompletionActive}");
-
-            if (ghostTextActive)
-            {
-                if (GhostTextInputArbiter.TryAcceptGhostTextFromTab(_view, "CommandFilter", _completionBroker, _asyncCompletionBroker))
-                {
-                    return VSConstants.S_OK;
-                }
-            }
-
-            GhostTextBroker.LogInfo($"Tab passed to next command target. CommandGroup={pguidCmdGroup}, CommandId={nCmdID}, CommandName={commandName}, ViewId={GhostTextBroker.GetViewId(_view)}, GhostText active on Tab={ghostTextActive}, Tab textView matches active session={textViewMatchesActiveSession}, AsyncCompletion active={asyncCompletionActive}, LegacyCompletion active={legacyCompletionActive}");
-            return _next?.Exec(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut) ?? VSConstants.S_OK;
-        }
-
-        if (pguidCmdGroup == VSConstants.VSStd2K)
-        {
-            if (nCmdID == (uint)VSConstants.VSStd2KCmdID.CANCEL && GhostTextBroker.Dismiss(_view, "Esc"))
-            {
-                return VSConstants.S_OK;
-            }
-
-            switch (GetVsStd2KCommandId(nCmdID))
-            {
-                case VSConstants.VSStd2KCmdID.TYPECHAR:
-                    GhostTextBroker.Dismiss(_view, $"Command:{commandName}");
-                    GhostTextBroker.CancelAutoCompletion("TypeChar");
-                    shouldScheduleAutoCompletion = true;
-                    break;
-                case VSConstants.VSStd2KCmdID.BACKSPACE:
-                case VSConstants.VSStd2KCmdID.DELETE:
-                case VSConstants.VSStd2KCmdID.LEFT:
-                case VSConstants.VSStd2KCmdID.RIGHT:
-                case VSConstants.VSStd2KCmdID.UP:
-                case VSConstants.VSStd2KCmdID.DOWN:
-                case VSConstants.VSStd2KCmdID.HOME:
-                case VSConstants.VSStd2KCmdID.END:
-                case VSConstants.VSStd2KCmdID.PAGEUP:
-                case VSConstants.VSStd2KCmdID.PAGEDN:
-                    GhostTextBroker.Dismiss(_view, $"Command:{commandName}");
-                    GhostTextBroker.CancelAutoCompletion($"Command:{commandName}");
-                    break;
-            }
-        }
-
-        var result = _next?.Exec(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut) ?? VSConstants.S_OK;
-        if (shouldScheduleAutoCompletion && ErrorHandler.Succeeded(result))
-        {
-            GhostTextBroker.ScheduleAutoCompletion(_view);
+            _controller.NotifyTyped();
         }
 
         return result;
     }
 
-    private bool IsLegacyCompletionSessionActive()
+    private static bool IsTyping(VSConstants.VSStd2KCmdID command)
     {
-        return _completionBroker != null && _completionBroker.IsCompletionActive(_view);
+        return command is VSConstants.VSStd2KCmdID.TYPECHAR or VSConstants.VSStd2KCmdID.TAB;
     }
 
-    private bool IsAsyncCompletionSessionActive()
+    private bool TryHandle(VSConstants.VSStd2KCmdID command)
     {
-        return _asyncCompletionBroker != null && _asyncCompletionBroker.IsCompletionActive(_view);
-    }
-
-    private static bool IsTabCommand(Guid commandGroup, uint commandId)
-    {
-        return commandGroup == VSConstants.VSStd2K
-            && commandId == (uint)VSConstants.VSStd2KCmdID.TAB;
-    }
-
-    private static string GetCommandName(Guid commandGroup, uint commandId)
-    {
-        try
+        switch (command)
         {
-            if (commandGroup == VSConstants.VSStd2K)
-            {
-                var converted = GetVsStd2KCommandId(commandId);
-                return converted.HasValue
-                    ? converted.Value.ToString()
-                    : $"UnknownCommand({commandId})";
-            }
-        }
-        catch
-        {
-            return $"UnknownCommand({commandId})";
-        }
-
-        return $"UnknownCommand({commandId})";
-    }
-
-    private static VSConstants.VSStd2KCmdID? GetVsStd2KCommandId(uint commandId)
-    {
-        if (commandId > int.MaxValue)
-        {
-            return null;
-        }
-
-        var intCommandId = unchecked((int)commandId);
-        try
-        {
-            return Enum.IsDefined(typeof(VSConstants.VSStd2KCmdID), intCommandId)
-                ? (VSConstants.VSStd2KCmdID)intCommandId
-                : null;
-        }
-        catch
-        {
-            return null;
+            case VSConstants.VSStd2KCmdID.TAB:
+                _controller.AcceptAll();
+                return true;
+            case VSConstants.VSStd2KCmdID.WORDNEXT:
+                _controller.AcceptNextWord();
+                return true;
+            case VSConstants.VSStd2KCmdID.CANCEL:
+                _controller.Dismiss();
+                return true;
+            default:
+                return false;
         }
     }
 }
