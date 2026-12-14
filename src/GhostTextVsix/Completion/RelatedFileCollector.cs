@@ -147,17 +147,19 @@ internal sealed class RelatedFileCollector
         foreach (Match match in IncludeRegex.Matches(fileHead))
         {
             var include = match.Groups[1].Value.Replace('/', '\\');
-            if (include.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+
+            // 絶対パスは、プロジェクトの外や、ネットワーク上の別の PC を指すことがあるので読まない。
+            if (include.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || Path.IsPathRooted(include))
             {
                 continue;
             }
 
             var path = directories
-                .Select(directory => Path.GetFullPath(Path.Combine(directory, include)))
+                .Select(directory => Path.Combine(directory, include))
                 .FirstOrDefault(File.Exists);
             if (path != null)
             {
-                yield return path;
+                yield return Path.GetFullPath(path);
             }
         }
     }

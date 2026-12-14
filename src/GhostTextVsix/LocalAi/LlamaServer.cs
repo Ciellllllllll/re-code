@@ -168,20 +168,25 @@ internal sealed class LlamaServer : IDisposable
             try
             {
                 job.Add(process);
+
+                // CPU で動く場合に、Visual Studio の操作が重くならないようにする。
+                process.PriorityClass = ProcessPriorityClass.BelowNormal;
+
+                var client = CreateClient(port);
+                await WaitUntilReadyAsync(process, client, logPath, cancellationToken).ConfigureAwait(false);
+                File.WriteAllLines(endpointPath, new[] { port, model.FileName });
+                return client;
             }
             catch
             {
-                process.Kill();
+                // ほかの Visual Studio もジョブを開いていると、ジョブを閉じるだけでは終了しない。
+                if (!process.HasExited)
+                {
+                    process.Kill();
+                }
+
                 throw;
             }
-
-            // CPU で動く場合に、Visual Studio の操作が重くならないようにする。
-            process.PriorityClass = ProcessPriorityClass.BelowNormal;
-
-            var client = CreateClient(port);
-            await WaitUntilReadyAsync(process, client, logPath, cancellationToken).ConfigureAwait(false);
-            File.WriteAllLines(endpointPath, new[] { port, model.FileName });
-            return client;
         }
     }
 

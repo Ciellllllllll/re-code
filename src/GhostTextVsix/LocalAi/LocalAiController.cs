@@ -119,6 +119,7 @@ internal sealed class LocalAiController : IDisposable
             return;
         }
 
+        bool needsRestart;
         lock (_lock)
         {
             // 古いサーバーへの依頼の失敗は、今のサーバーとは関係がない。
@@ -127,18 +128,19 @@ internal sealed class LocalAiController : IDisposable
                 return;
             }
 
-            if (DateTime.UtcNow - _startedAt < MinHealthyTime)
+            needsRestart = DateTime.UtcNow - _startedAt >= MinHealthyTime;
+            if (needsRestart)
             {
-                Reset(LocalAiState.Failed, "ローカル AI が停止しました。");
+                Reset(LocalAiState.Stopped, errorMessage: null);
             }
             else
             {
-                Reset(LocalAiState.Stopped, errorMessage: null);
+                Reset(LocalAiState.Failed, "ローカル AI が停止しました。");
             }
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
-        if (State == LocalAiState.Stopped)
+        if (needsRestart)
         {
             RestartNeeded?.Invoke(this, EventArgs.Empty);
         }
@@ -237,13 +239,23 @@ internal sealed class LocalAiController : IDisposable
         public void Report(double value)
         {
             var percent = (int)(value * 100);
-            if (percent == _lastPercent || _cancellationToken.IsCancellationRequested)
+            if (percent == _lastPercent)
             {
                 return;
             }
 
             _lastPercent = percent;
-            _controller.DownloadProgress = value;
+            lock (_controller._lock)
+            {
+                // 止めた後に、次の起動の表示を古い値で上書きしない。
+                if (_cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _controller.DownloadProgress = value;
+            }
+
             _controller.Changed?.Invoke(_controller, EventArgs.Empty);
         }
     }

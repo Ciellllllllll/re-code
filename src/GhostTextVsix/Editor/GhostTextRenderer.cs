@@ -147,7 +147,6 @@ internal sealed class GhostTextRenderer : ITagger<IntraTextAdornmentTag>, ILineT
         var oldPosition = _position?.GetPoint(snapshot);
         change();
 
-        GetLayer().RemoveAllAdornments();
         foreach (var position in new[] { oldPosition, _position?.GetPoint(snapshot) }.OfType<SnapshotPoint>().Distinct())
         {
             if (wasInline || _isInline)
@@ -188,13 +187,13 @@ internal sealed class GhostTextRenderer : ITagger<IntraTextAdornmentTag>, ILineT
         // 描いたものは行と一緒に動く。行が作り直されたときだけ描き直す。
         if (IsVisible && args.NewOrReformattedLines.Any(ContainsPosition))
         {
-            GetLayer().RemoveAllAdornments();
             Draw();
         }
     }
 
     private void Draw()
     {
+        GetLayer().RemoveAllAdornments();
         if (!IsVisible || _view.InLayout || _view.TextViewLines == null)
         {
             return;

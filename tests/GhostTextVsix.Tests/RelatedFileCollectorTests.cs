@@ -39,6 +39,18 @@ public class RelatedFileCollectorTests
     }
 
     [TestMethod]
+    public void Collect_IgnoresIncludesThatAreNotRelativePaths()
+    {
+        var outside = Path.Combine(_root, @"src\Enemy.cpp");
+        var head = $"#include \"{outside}\"\n#include \"http://a/b.h\"\n#include \"a*.h\"\n#include \"Math/Vector.h\"\n";
+        var path = Path.Combine(_root, @"src\Other.cpp");
+
+        var files = new RelatedFileCollector().Collect(path, head, Array.Empty<string>(), maxLength: 1000);
+
+        CollectionAssert.AreEqual(new[] { "Vector.h" }, files.Select(file => file.Name).ToArray());
+    }
+
+    [TestMethod]
     public void Compact_RemovesCommentsButKeepsStrings()
     {
         var text = RelatedFileCollector.Compact("int a; // x\r\n\r\n/* y\n z */\nauto b = \"http://c\";\n");

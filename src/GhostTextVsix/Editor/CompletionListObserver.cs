@@ -1,4 +1,5 @@
 using System;
+using System.Windows.Threading;
 using Microsoft.VisualStudio.Language.Intellisense;
 using Microsoft.VisualStudio.Language.Intellisense.AsyncCompletion;
 using Microsoft.VisualStudio.Language.Intellisense.AsyncCompletion.Data;
@@ -13,7 +14,7 @@ namespace GhostTextVsix.Editor;
 /// </summary>
 internal sealed class CompletionListObserver : IDisposable
 {
-    private readonly ITextView _view;
+    private readonly IWpfTextView _view;
     private readonly ICompletionBroker _broker;
     private readonly IAsyncCompletionBroker _asyncBroker;
 
@@ -21,7 +22,7 @@ internal sealed class CompletionListObserver : IDisposable
     private CompletionItem _asyncSelectedItem;
     private ICompletionSession _session;
 
-    public CompletionListObserver(ITextView view, ICompletionBroker broker, IAsyncCompletionBroker asyncBroker)
+    public CompletionListObserver(IWpfTextView view, ICompletionBroker broker, IAsyncCompletionBroker asyncBroker)
     {
         _view = view;
         _broker = broker;
@@ -110,8 +111,19 @@ internal sealed class CompletionListObserver : IDisposable
     private void OnAsyncItemsUpdated(object sender, ComputedCompletionItemsEventArgs args)
     {
         // 枠だけで示される弱い選択は、Tab を押しても必ず入るとは限らないので無視する。
-        _asyncSelectedItem = args.Items.UsesSoftSelection ? null : args.Items.SelectedItem;
-        Changed?.Invoke(this, EventArgs.Empty);
+        var selectedItem = args.Items.UsesSoftSelection ? null : args.Items.SelectedItem;
+
+        // この通知だけは別のスレッドから来るので、ほかの処理と重ならないよう UI スレッドに移す。
+#pragma warning disable VSTHRD001
+        _ = _view.VisualElement.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+        {
+            if (_asyncSession == sender)
+            {
+                _asyncSelectedItem = selectedItem;
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+        }));
+#pragma warning restore VSTHRD001
     }
 
     private void OnAsyncSessionClosed(object sender, EventArgs args)
