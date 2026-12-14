@@ -102,6 +102,14 @@ public class SuggestionBuilderTests
     }
 
     [TestMethod]
+    [DataRow("    a();\n    b();\n    c();\n", "a();")]
+    [DataRow("    if (x) {\n        b();\n    }\n    b();\n    c();\n", "if (x) {\n        b();\n    }")]
+    public void Build_StopsAtLineThatAlreadyFollows(string generated, string expected)
+    {
+        Assert.AreEqual(expected, Build("void f() {\n    |\n\n    b();\n}\n", generated).Text);
+    }
+
+    [TestMethod]
     public void Build_ReturnsNullWhenEverythingAlreadyFollows()
     {
         Assert.IsNull(Build("int |\nint f() {\n}\n", "f() {\n}"));

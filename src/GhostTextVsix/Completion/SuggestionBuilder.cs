@@ -35,7 +35,7 @@ internal static class SuggestionBuilder
         }
 
         var prefix = context.IsLineStart ? string.Empty : context.LinePrefix;
-        text = text.Substring(0, FindBlockEnd(prefix, text));
+        text = text.Substring(0, FindBlockEnd(prefix, text, context.After));
         var lines = text.Split('\n').ToList();
         if (isCutOff && lines.Count > 1)
         {
@@ -75,7 +75,7 @@ internal static class SuggestionBuilder
         }
 
         var prefix = context.IsLineStart ? string.Empty : context.LinePrefix;
-        var end = FindBlockEnd(prefix, text);
+        var end = FindBlockEnd(prefix, text, context.After);
         return !string.IsNullOrWhiteSpace(text.Substring(end));
     }
 
@@ -83,9 +83,11 @@ internal static class SuggestionBuilder
     /// ひとまとまりの処理が終わる位置を返す。
     /// 開いた波括弧が閉じた行、または波括弧の外にある空行を、まとまりの終わりとする。
     /// 小さなモデルは同じ行を延々と繰り返すことがあるので、直前と同じ行が来た場合も終わりとする。
+    /// カーソルのすぐ下にある行を書き始めた場合も、その先は既存のコードと重なるので終わりとする。
     /// </summary>
-    private static int FindBlockEnd(string prefix, string text)
+    private static int FindBlockEnd(string prefix, string text, string after)
     {
+        var followingLine = after.Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.TrimEnd();
         var scanner = new BraceScanner();
         scanner.ReadPrefix(prefix);
 
@@ -107,13 +109,14 @@ internal static class SuggestionBuilder
 
             // 改行まで届いていない行は、続きが違うかもしれないので比べない。
             // "}" のような記号だけの行は、正しいコードでも続く。
-            var fullLine = (lineStart == 0 ? prefix + line : line).Trim();
-            if (lineEnd < text.Length && fullLine == previousLine && fullLine.Any(Suggestion.IsWordCharacter))
+            var fullLine = (lineStart == 0 ? prefix + line : line).TrimEnd();
+            var isRepeated = fullLine.Trim() == previousLine || fullLine == followingLine;
+            if (lineEnd < text.Length && isRepeated && fullLine.Any(Suggestion.IsWordCharacter))
             {
                 return lineStart;
             }
 
-            previousLine = fullLine;
+            previousLine = fullLine.Trim();
             var depthBefore = scanner.Depth;
             scanner.Read(line + "\n");
             hasContent |= !isBlank;
