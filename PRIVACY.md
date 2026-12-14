@@ -1,100 +1,31 @@
-# Privacy Policy
+# プライバシー
 
-## Overview
+re:code は、編集中のコードを PC の外に送りません。補完は、PC の中で動く llama-server（`127.0.0.1` だけで待ち受けます）が行います。
 
-`re:code` is a local Visual Studio extension. Network communication occurs only when a completion provider is configured and a completion feature is invoked or enabled.
+## 通信
 
-Automatic completion is disabled by default. No online completion request is sent when the provider or required API key is missing.
+外部と通信するのは、次のファイルをダウンロードするときだけです。コードや利用状況は送りません。
 
-## Data Sent To Completion Providers
+| ファイル | ダウンロード元 |
+|---|---|
+| llama.cpp | github.com |
+| モデル | huggingface.co |
 
-The extension may send the following data to the configured provider:
+設定の「外部の llama-server」に URL を入れた場合は、補完のたびに、その URL へ次の内容を送ります。
 
-- File path
-- Current line prefix already typed by the user
-- Prefix context before the caret
-- Suffix context after the caret
-- Provider name and model name selected by the user
-- Completion prompt needed for the request
+- カーソルの前後のコード
+- 対になるヘッダー/ソース、`#include` しているファイル、最近開いたファイルの一部とファイル名
 
-The extension does not intentionally send the entire solution or repository. It sends only the context window collected around the active caret position.
+## 読み取らないファイル
 
-The selected provider receives this data. The extension author's server does not receive it unless the user configures a provider endpoint controlled by the extension author.
+次のファイルでは補完せず、ほかのファイルを補完するときの参考にもしません。
 
-## Excluded Paths
+- 秘密情報: `.env`、`.env.*`、`secrets.*`、`credentials.*`、`*.key`、`*.pem`、`*.pfx`、`*.cer`、`*.crt`
+- 次の名前のフォルダーの中: `.git`、`.vs`、`.vscode`、`build`、`out`、`x64`、`x86`、`Debug`、`Release`、`node_modules`、`vcpkg_installed`
 
-The extension skips requests for files that match the built-in security filter, including:
+## PC に残るもの
 
-- `.env`
-- `.env.*`
-- `secrets.*`
-- `credentials.*`
-- `*.key`
-- `*.pem`
-- `*.pfx`
-- `*.cer`
-- `*.crt`
+`%LOCALAPPDATA%\re-code` に、ダウンロードしたファイルと llama-server のログを保存します。
+出力ウィンドウの「re:code」に書くのはエラーだけで、コードの内容は書きません。
 
-The extension also skips files under these directories:
-
-- `.git`
-- `.vs`
-- `build`
-- `out`
-- `x64`
-- `x86`
-- `Debug`
-- `Release`
-- `.vscode`
-- `node_modules`
-- `vcpkg_installed`
-
-## Masking
-
-Before context is sent, the extension masks lines that match built-in secret patterns such as:
-
-- `API_KEY`
-- `SECRET`
-- `TOKEN`
-- `PASSWORD`
-- `PRIVATE_KEY`
-- `ACCESS_TOKEN`
-- `CLIENT_SECRET`
-- `Bearer`
-
-Masked matches are replaced with `***`.
-
-## Limits Of Masking
-
-Masking is heuristic and pattern-based. It does not guarantee full secret removal.
-
-Examples of data that may bypass masking:
-
-- Secrets that do not match the built-in patterns
-- Secrets split across multiple lines
-- Encoded or transformed credentials
-- Sensitive identifiers embedded in ordinary source code
-- File paths containing sensitive information
-
-Do not use `re:code` on files that contain secrets, credentials, or regulated data unless you have independently confirmed that sending the collected context is acceptable.
-
-## Logging
-
-API keys are user-provided credentials for the selected provider. They must not be written to logs.
-
-The extension is designed not to log API keys, full prompts, full source code, or full provider responses.
-
-Diagnostic logging may include safe operational metadata such as:
-
-- Provider name
-- Model name
-- Request ID
-- Completion mode
-- File name
-- Latency
-- Request URL host and path
-- Success or failure state
-
-## Third-Party Providers
-
-When you use a cloud provider, requests are processed according to that provider's terms and privacy practices. Review the provider's policy before use.
+0.9 以前の設定に保存された API キーは、更新後に初めて起動したときに削除します。

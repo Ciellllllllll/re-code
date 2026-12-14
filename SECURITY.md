@@ -14,7 +14,7 @@ Preferred channel:
 
 If private reporting is unavailable, open a minimal public issue asking for a secure contact path and do not include exploit details, secrets, or proof-of-concept payloads.
 
-Do not disclose API keys in issues. Do not paste private source code into public issues.
+Do not paste private source code into public issues.
 
 ## Release Trust Model
 
